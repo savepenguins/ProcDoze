@@ -78,6 +78,7 @@ pub struct Totals {
 }
 #[derive(Default)]
 pub struct Dashboard {
+    pub audio: crate::audio::Control,
     pub status: Option<u32>,
     pub physical: Vec<u8>,
     pub foreground: u32,
@@ -161,9 +162,15 @@ impl Dashboard {
         self.serial += 1;
     }
     pub fn record(&mut self, module: &str, name: &str, pid: u32, action: &str) {
+        let id = if pid == 0 {
+            String::new()
+        } else {
+            format!(" (PID {pid})")
+        };
         self.push(format!(
-            "[{}] [{module}] {name} (PID {pid})  {action}",
-            now()
+            "[{}] [{module}] {name}{id}  {}",
+            now(),
+            crate::tray::tr(action)
         ));
     }
     fn adjustment(&mut self, when: u64, e: Adjustment) {

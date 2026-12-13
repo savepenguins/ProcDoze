@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod audio;
 mod config;
 mod dashboard;
 mod engine;
@@ -18,6 +19,7 @@ fn settings() -> std::path::PathBuf {
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
+        Some("--audio-guard") => audio::guard::run(),
         Some("--close-tray") => std::process::exit(i32::from(!unsafe { tray::close_for_update() })),
         Some("--check") => std::process::exit(service::check()),
         Some("--service") => service::dispatch(),

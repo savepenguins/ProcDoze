@@ -1,4 +1,4 @@
-#define Version "1.0.0"
+#define Version "1.1.0"
 [Setup]
 AppId={{197036FF-46F4-44D7-92B9-AFEF7A36B9C9}
 AppName=ProcDoze
@@ -135,7 +135,7 @@ begin
     Legacy:=CompareText(Image,'"'+PreviousExe+'" --service')=0;
     if not AllowedService or (Legacy and not FileExists(PreviousExe)) or ((not Legacy) and not FileExists(AppExe)) then begin Result:='Check the existing ProcDoze installation.';exit;end;
     if GetPackedVersion(AppExe,OldVersion) then begin
-      if ComparePackedVersion(OldVersion,PackVersionComponents(1,0,0,0))>0 then begin Result:='A newer version is installed.';exit;end;
+      if ComparePackedVersion(OldVersion,PackVersionComponents(1,1,0,0))>0 then begin Result:='A newer version is installed.';exit;end;
     end;
     if Legacy and not LegacyTask then begin Result:='Unexpected legacy startup registration.';exit;end;
     if not RegQueryDWordValue(HKLM64,ServiceKey,'Start',OldStart) then begin Result:='Cannot read startup mode.';exit;end;

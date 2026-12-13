@@ -164,6 +164,28 @@ pub fn snapshot(data: &mut Vec<u64>) -> io::Result<Vec<Process>> {
 }
 
 pub struct Handle(HANDLE);
+
+pub fn identity(pid: u32) -> Option<(u64, String)> {
+    unsafe {
+        let raw = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if raw.is_null() {
+            return None;
+        }
+        let h = Handle(raw);
+        let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
+        check(GetProcessTimes(
+            h.0,
+            &mut start,
+            &mut end,
+            &mut kernel,
+            &mut user,
+        ))
+        .ok()?;
+        let mut path = h.image_path()?;
+        path.pop();
+        Some((ticks(start), String::from_utf16(&path).ok()?))
+    }
+}
 // An owned process handle is valid across threads. Drop closes it exactly once.
 unsafe impl Send for Handle {}
 impl Drop for Handle {

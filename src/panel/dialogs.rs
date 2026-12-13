@@ -38,7 +38,10 @@ unsafe fn initialize(h: HWND, pb: bool) {
             }
         });
     } else {
-        panel(|v, _| {
+        SetWindowTheme(GetDlgItem(h, 219), w!("DarkMode_Explorer"), null());
+        SendDlgItemMessageW(h, 219, EM_SETLIMITTEXT, 3, 0);
+        panel(|v, m| {
+            SetDlgItemInt(h, 219, m.audio.config.limit as u32, 0);
             check(h, AUTO, v.view.auto_pause);
             check(h, FILE_LOG, v.view.logging);
         });
@@ -89,6 +92,11 @@ unsafe fn balance(h: HWND) -> Result<(), String> {
     result
 }
 unsafe fn preferences(h: HWND) -> Result<(), String> {
+    let limit = text(GetDlgItem(h, 219))
+        .parse::<usize>()
+        .ok()
+        .filter(|n| (1..=100).contains(n))
+        .ok_or("등록 한도 1–100")?;
     let mut next = View::default();
     let mut dirty = false;
     panel(|v, _| {
@@ -115,7 +123,13 @@ unsafe fn preferences(h: HWND) -> Result<(), String> {
         }
         return Err("설정을 저장하지 못했습니다.".into());
     }
+    let mut saved = true;
     panel(|v, m| {
+        if m.audio.config.limit != limit {
+            let mut cfg = m.audio.config.clone();
+            cfg.limit = limit;
+            saved = m.audio.save(cfg);
+        }
         m.logging = next.logging;
         if !next.auto_pause {
             v.resume_auto();
@@ -124,6 +138,9 @@ unsafe fn preferences(h: HWND) -> Result<(), String> {
         v.loaded = v.view.clone();
         v.layout();
     });
+    if !saved {
+        return Err("오디오 설정 저장 실패".into());
+    }
     Ok(())
 }
 unsafe fn draw_button(d: &DRAWITEMSTRUCT) {
@@ -216,6 +233,37 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
         EnumChildWindows(h, Some(translate), 0);
     }
     match msg {
+        WM_INITDIALOG if !GetDlgItem(h, 212).is_null() => {
+            DwmSetWindowAttribute(
+                h,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&1i32 as *const i32).cast(),
+                4,
+            );
+            for id in [212, 216, 217] {
+                let edit = GetDlgItem(h, id);
+                SetWindowTheme(edit, w!("DarkMode_Explorer"), null());
+                SendMessageW(edit, EM_SETLIMITTEXT, if id == 216 { 3 } else { 255 }, 0);
+            }
+            let app = &*(lp as *const Option<String>);
+            let mut policy = 0;
+            if let Some(name) = app {
+                set(GetDlgItem(h, 212), name);
+                SendDlgItemMessageW(h, 212, EM_SETREADONLY, 1, 0);
+                panel(|_, m| {
+                    let cfg = &m.audio.config;
+                    if let Some(i) = cfg.index(name) {
+                        let t = &cfg.targets[i];
+                        policy = t.policy as i32;
+                        set(GetDlgItem(h, 217), &t.note);
+                        if let Some(v) = t.volume {
+                            set(GetDlgItem(h, 216), &v.to_string());
+                        }
+                    }
+                });
+            }
+            check(h, 213 + policy, true);
+        }
         WM_INITDIALOG if !GetDlgItem(h, 211).is_null() => {
             DwmSetWindowAttribute(
                 h,
@@ -231,6 +279,12 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
         WM_COMMAND if (wp >> 16) == 0 => {
             let id = wp as i32;
             match id {
+                213..=215 => {
+                    for i in 213..=215 {
+                        check(h, i, id == i);
+                    }
+                }
+                218 => set(GetDlgItem(h, 216), ""),
                 209 | 210 => {
                     if let Err(e) = transfer(h, id == 209) {
                         error(h, &e);
@@ -253,7 +307,9 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
                     EndDialog(h, 0);
                 }
                 IDOK => {
-                    let result = if GetDlgItem(h, PB).is_null() {
+                    let result = if !GetDlgItem(h, 212).is_null() {
+                        save_audio(h)
+                    } else if GetDlgItem(h, PB).is_null() {
                         preferences(h)
                     } else {
                         balance(h)
@@ -297,6 +353,71 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
         _ => return 0,
     }
     1
+}
+pub unsafe fn audio(owner: HWND, name: Option<String>) {
+    if IsWindowEnabled(owner) != 0 {
+        DialogBoxParamW(
+            GetModuleHandleW(null()),
+            104 as _,
+            owner,
+            Some(dialog),
+            &name as *const _ as isize,
+        );
+    }
+}
+unsafe fn save_audio(h: HWND) -> Result<(), String> {
+    use crate::audio::{Policy, Target};
+    let raw = text(GetDlgItem(h, 212));
+    let name = crate::audio::name(&raw);
+    if !crate::config::valid_name(&name) || raw.contains('\\') {
+        return Err("실행 파일을 확인하세요.".into());
+    }
+    let v = text(GetDlgItem(h, 216));
+    let volume = if v.is_empty() {
+        None
+    } else {
+        Some(
+            v.parse::<u8>()
+                .ok()
+                .filter(|n| *n <= 100)
+                .ok_or("볼륨 범위 0–100%")?,
+        )
+    };
+    let policy = if checked(h, 214) {
+        Policy::Always
+    } else if checked(h, 215) {
+        Policy::Allow
+    } else {
+        Policy::Background
+    };
+    let t = Target {
+        name: name.clone(),
+        policy,
+        volume,
+        note: text(GetDlgItem(h, 217)),
+    };
+    let mut result = Err("오디오 설정 저장 실패".into());
+    panel(|v, m| {
+        let mut cfg = m.audio.config.clone();
+        if let Some(i) = cfg.index(&name) {
+            if GetWindowLongPtrW(GetDlgItem(h, 212), GWL_STYLE) & ES_READONLY as isize == 0 {
+                result = Err("이미 등록된 앱입니다.".into());
+                return;
+            }
+            cfg.targets[i] = t;
+        } else if cfg.targets.len() >= cfg.limit {
+            result = Err("앱 등록 한도에 도달했습니다.".into());
+            return;
+        } else {
+            cfg.targets.push(t);
+        }
+        if m.audio.save(cfg) {
+            result = Ok(());
+            v.sound_refresh(m);
+            m.record("Audio", &name, 0, "오디오 설정 저장");
+        }
+    });
+    result
 }
 pub unsafe fn show(owner: HWND, pb: bool) {
     // Never borrow the panel across the nested dialog loop. The tray keeps

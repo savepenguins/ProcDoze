@@ -218,9 +218,28 @@ impl Panel {
                 _ => TEXT,
             };
             let inset = if j == 0 { icon + pad * 2 } else { pad };
+            let mut end = pad;
+            if j == 0 && r.pid() != 0 && !self.sound.live.apps.is_empty() {
+                if let Some(s) = self
+                    .sound
+                    .live
+                    .apps
+                    .get(&crate::audio::name(&r.name).to_lowercase())
+                {
+                    end += scale(20);
+                    c.line(
+                        x + width - end,
+                        scale(20),
+                        if s.muted { "\u{e74f}" } else { "\u{e767}" },
+                        self.symbols,
+                        if s.muted { AMBER } else { GREEN },
+                        DT_CENTER,
+                    );
+                }
+            }
             c.line(
                 x + inset,
-                width - inset - pad,
+                width - inset - end,
                 val,
                 if on && (j == 0 || j == 7) {
                     self.bold
@@ -241,6 +260,135 @@ impl Panel {
                 );
             }
         }
+    }
+    unsafe fn audio_header(&self, c: &Canvas) {
+        c.clear(HEAD_BG);
+        let xs = sound::columns(c.w, &self.view);
+        for (i, title) in ["프로세스", "오디오 상태", "음소거 정책", "앱 볼륨", "메모"]
+            .iter()
+            .enumerate()
+        {
+            c.line(
+                xs[i] + scale(12),
+                xs[i + 1] - xs[i] - scale(18),
+                title,
+                self.font,
+                TEXT,
+                DT_LEFT,
+            );
+            c.rect(xs[i + 1] - 1, 0, 1, c.h, 0x414141);
+        }
+        c.rect(0, c.h - 1, c.w, 1, LINE);
+    }
+    unsafe fn audio_row(&self, c: &Canvas, row: usize, selected: bool) {
+        let table = &self.sound;
+        let Some(&i) = table.rows.get(row) else {
+            c.clear(ROW);
+            return;
+        };
+        let t = &table.config.targets[i];
+        let key = t.name.to_lowercase();
+        let live = table.live.apps.get(&key);
+        let (status, tint) = match live {
+            _ if !table.config.enabled => ("제어 꺼짐", DIM),
+            None if table.running.get(&key) == Some(&true) => ("포그라운드", GREEN),
+            None if table.running.contains_key(&key) => ("세션 없음", DIM),
+            None => ("실행 대기", DIM),
+            Some(a) if a.owned => ("음소거", AMBER),
+            Some(a) if a.muted => ("수동 음소거", DIM),
+            Some(a) if a.manual => ("수동 해제", BLUE),
+            Some(a) if a.foreground => ("포그라운드", GREEN),
+            _ => ("백그라운드", BLUE),
+        };
+        c.clear(if selected {
+            0x29455d
+        } else if live.is_some() {
+            0x1e302d
+        } else {
+            ROW
+        });
+        if live.is_some() {
+            c.rect(0, 0, scale(3), c.h, tint);
+        }
+        c.rect(0, c.h - 1, c.w, 1, 0x292929);
+        let xs = sound::columns(c.w, &self.view);
+        let line = |i: usize, title: &str, color| {
+            c.line(
+                xs[i] + scale(12),
+                xs[i + 1] - xs[i] - scale(20),
+                title,
+                self.font,
+                color,
+                DT_LEFT,
+            )
+        };
+        line(0, &t.name, TEXT);
+        line(1, status, tint);
+        line(
+            2,
+            t.policy.label(),
+            if t.policy == crate::audio::Policy::Allow {
+                BLUE
+            } else {
+                TEXT
+            },
+        );
+        c.line(
+            xs[3] - scale(32),
+            scale(26),
+            "\u{e70d}",
+            self.symbols,
+            DIM,
+            DT_CENTER,
+        );
+        line(4, &t.note, DIM);
+        c.line(
+            xs[5],
+            xs[6] - xs[5],
+            "\u{e70f}",
+            self.symbols,
+            DIM,
+            DT_CENTER,
+        );
+        let (l, r) = sound::slider(xs);
+        let center = c.h / 2;
+        let desired = table
+            .drag
+            .filter(|(j, _)| *j == i)
+            .map(|(_, v)| v)
+            .or(t.volume);
+        let value = desired.or(live.map(|v| v.volume));
+        c.rect(l, center - scale(2), r - l, scale(4), 0x494949);
+        let mut label = "—".into();
+        if let Some(n) = value {
+            let fg = if desired.is_some() && table.config.enabled {
+                BLUE
+            } else {
+                DIM
+            };
+            let len = (r - l) * n as i32 / 100;
+            c.rect(l, center - scale(2), len, scale(4), fg);
+            c.rect(
+                l + len - scale(3),
+                center - scale(7),
+                scale(6),
+                scale(14),
+                fg,
+            );
+            label = format!("{n}%");
+        }
+        c.line(
+            r + scale(6),
+            scale(44),
+            &label,
+            self.mono,
+            if desired.is_some() && table.config.enabled {
+                BLUE
+            } else {
+                DIM
+            },
+            DT_RIGHT,
+        );
     }
     unsafe fn monitor(&self, c: &Canvas, m: &Dashboard) {
         let pad = scale(13);
@@ -350,7 +498,7 @@ impl Panel {
         let st = m.status.unwrap_or(0);
         let (service, col) = match m.status {
             None => ("코어 대기", AMBER),
-            _ if st & PAUSED != 0 => ("전체 제어 중지", AMBER),
+            _ if st & PAUSED != 0 => ("CPU 제어 중지", AMBER),
             _ if st & WAIT_LASSO != 0 => ("Lasso 대기", AMBER),
             _ if st & (FAILED | CHANGED) != 0 => ("코어 오류", RED),
             _ if st & NO_FOCUS != 0 => ("활성 창 대기", AMBER),
@@ -385,7 +533,15 @@ impl Panel {
             x += scale(width);
             c.rect(x, scale(5), 1, c.h - scale(10), 0x474747);
         }
-        let label = if self.paused {
+        let label = if m.audio.invalid || self.sound.live.error {
+            "오디오 오류"
+        } else if self.tab == AUDIO {
+            if m.audio.config.enabled {
+                "오디오 켜짐"
+            } else {
+                "오디오 꺼짐"
+            }
+        } else if self.paused {
             "목록 일시 정지"
         } else {
             "실시간"
@@ -395,7 +551,13 @@ impl Panel {
             c.w - x - scale(20),
             label,
             self.font,
-            if self.paused { AMBER } else { DIM },
+            if m.audio.invalid || self.sound.live.error {
+                RED
+            } else if self.paused {
+                AMBER
+            } else {
+                DIM
+            },
             DT_LEFT,
         );
     }
@@ -430,7 +592,7 @@ impl Panel {
                 d.itemID as usize
             };
             if let Some(label) = input::menu_label(action) {
-                if matches!(action, 5 | 25 | 33 | 36 | 43 | 45) {
+                if matches!(action, 5 | 25 | 33 | 36 | 43 | 45 | 53 | 55) {
                     c.rect(scale(8), 0, c.w - scale(16), 1, 0x505050);
                 }
                 c.line(
@@ -445,6 +607,8 @@ impl Panel {
                     c.line(0, scale(30), "\u{e73e}", self.symbols, GREEN, DT_CENTER);
                 }
             }
+        } else if id == MIXER {
+            self.audio_row(&c, d.itemID as usize, pressed);
         } else if id == LIST {
             self.row(&c, d.itemID as usize, pressed);
         } else {
@@ -475,15 +639,59 @@ impl Panel {
         match id {
             STATUS => self.status(c, m),
             MONITOR => self.monitor(c, m),
-            ALL..=SAVED => {
+            AUDIO_HEAD => self.audio_header(c),
+            POWER => {
+                let on = m.audio.config.enabled;
+                c.clear(if on { 0x396950 } else { LINE });
+                c.rect(
+                    1,
+                    1,
+                    w - 2,
+                    h - 2,
+                    if pressed {
+                        LINE
+                    } else if on {
+                        0x1d382d
+                    } else {
+                        HEAD_BG
+                    },
+                );
+                c.center(
+                    if on {
+                        "오디오 켜짐"
+                    } else {
+                        "오디오 꺼짐"
+                    },
+                    self.bold,
+                    if on { GREEN } else { DIM },
+                );
+            }
+            ALL..=AUDIO => {
                 let active = id == self.tab;
                 c.clear(if active || pressed { 0x303030 } else { BG });
-                let s = format!("{}  {}", title(), self.counts[(id - ALL) as usize]);
+                let s = format!(
+                    "{}  {}",
+                    title(),
+                    if id == AUDIO {
+                        m.audio.config.targets.len()
+                    } else {
+                        self.counts[(id - ALL) as usize]
+                    }
+                );
                 c.center(
                     &s,
                     if active { self.bold } else { self.font },
                     if active { TEXT } else { DIM },
                 );
+                if id == AUDIO && m.audio.config.enabled {
+                    c.rect(
+                        w - scale(11),
+                        h / 2 - scale(2),
+                        scale(4),
+                        scale(4),
+                        if self.sound.live.error { RED } else { GREEN },
+                    );
+                }
                 if active {
                     c.rect(0, h - scale(2), w, scale(2), BLUE);
                 }
@@ -600,7 +808,9 @@ impl Panel {
             EMPTY => {
                 c.clear(ROW);
                 c.center(
-                    if self.tab == ACTIVE {
+                    if self.tab == AUDIO && m.audio.config.targets.is_empty() {
+                        "등록된 앱 없음"
+                    } else if self.tab == ACTIVE {
                         "제어 중인 프로세스 없음"
                     } else {
                         "표시할 항목 없음"

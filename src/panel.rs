@@ -19,10 +19,16 @@ use windows_sys::{
         },
     },
 };
-mod actions;
 pub mod dialogs;
 pub mod input;
 mod paint;
+pub mod sound;
+const AUDIO: u32 = 13;
+pub const MIXER: u32 = 63;
+const AUDIO_HEAD: u32 = 64;
+const POWER: u32 = 65;
+pub const ADD_APP: u32 = 66;
+mod actions;
 use windows_sys::Win32::UI::Shell::SetWindowSubclass;
 
 const ALL: u32 = 10;
@@ -95,9 +101,14 @@ pub struct View {
     log: i32,
     pub logging: bool,
     pub rect: Option<[i32; 4]>,
+    #[serde(skip_serializing_if = "zero_edges")]
+    audio_edges: [i32; 4],
     order: [usize; 8],
     hidden: [bool; 8],
     custom: [i32; 8],
+}
+fn zero_edges(edges: &[i32; 4]) -> bool {
+    *edges == [0; 4]
 }
 impl Default for View {
     fn default() -> Self {
@@ -109,6 +120,7 @@ impl Default for View {
             log: 142,
             logging: false,
             rect: None,
+            audio_edges: [0; 4],
             order: [0, 1, 2, 3, 4, 5, 6, 7],
             hidden: [false; 8],
             custom: [0; 8],
@@ -158,6 +170,7 @@ impl View {
 }
 
 pub struct Panel {
+    sound: sound::Table,
     parent: HWND,
     children: Vec<HWND>,
     font: HFONT,
@@ -237,6 +250,7 @@ impl Panel {
         BufferedPaintInit();
         let view = View::load();
         let mut p = Self {
+            sound: Default::default(),
             live: 0,
             live_ids: vec![],
             marked: HashSet::new(),
@@ -276,6 +290,25 @@ impl Panel {
         for id in ALL..=SAVED {
             p.button(id, ["전체", "제어 중", "저장 규칙"][(id - ALL) as usize]);
         }
+        p.button(AUDIO, "오디오");
+        p.button(POWER, "오디오 제어");
+        p.button(ADD_APP, "앱 추가");
+        let header = p.create(AUDIO_HEAD, w!("STATIC"), "", 13 | 0x0100);
+        SetWindowSubclass(header, Some(sound::header), 0, 0);
+        let mixer = p.create(
+            MIXER,
+            w!("LISTBOX"),
+            "",
+            WS_TABSTOP
+                | WS_VSCROLL
+                | (LBS_NOTIFY
+                    | LBS_NODATA
+                    | LBS_OWNERDRAWFIXED
+                    | LBS_NOINTEGRALHEIGHT
+                    | LBS_DISABLENOSCROLL) as u32,
+        );
+        SendMessageW(mixer, LB_SETITEMHEIGHT, 0, scale(30) as isize);
+        SetWindowSubclass(mixer, Some(sound::subclass), 0, 0);
         p.input(SEARCH, "이름 / PID", 0);
         p.button(PAUSE, "일시 정지");
         p.button(ADD, "규칙 추가");
@@ -408,7 +441,7 @@ impl Panel {
         SendMessageW(self.h(SEARCH), EM_SETSEL, 0, -1);
     }
     pub fn busy(&self) -> bool {
-        self.dirty || self.menu_open
+        self.dirty || self.menu_open || self.sound.drag.is_some()
     }
     pub unsafe fn remember(&mut self) {
         let mut r = RECT::default();
@@ -438,6 +471,7 @@ impl Panel {
             );
         }
         SendMessageW(self.h(LIST), LB_SETITEMHEIGHT, 0, scale(24) as isize);
+        SendMessageW(self.h(MIXER), LB_SETITEMHEIGHT, 0, scale(30) as isize);
         for f in old {
             DeleteObject(f);
         }
@@ -449,7 +483,8 @@ impl Panel {
         let w = r.right;
         let bottom = r.bottom - scale(BOTTOM);
         let (tools, top, grid) = (scale(56), scale(94), scale(120));
-        let left = if self.view.side {
+        let side = self.view.side && self.tab != AUDIO;
+        let left = if side {
             w - scale(self.view.width)
                 .clamp(scale(275), scale(510).min((w - scale(625)).max(scale(275))))
                 - scale(6)
@@ -459,7 +494,10 @@ impl Panel {
         self.place(MONITOR, 0, 0, w - scale(186), tools);
         self.place(BALANCE, w - scale(178), scale(11), scale(124), scale(33));
         self.place(GEAR, w - scale(46), scale(11), scale(36), scale(33));
-        for (i, (x, width)) in [(0, 94), (94, 100), (194, 110)].into_iter().enumerate() {
+        for (i, (x, width)) in [(0, 94), (94, 100), (194, 110), (304, 106)]
+            .into_iter()
+            .enumerate()
+        {
             self.place(ALL + i as u32, scale(x), tools, scale(width), top - tools);
         }
         let search = (w - scale(540)).clamp(scale(140), scale(255));
@@ -526,14 +564,44 @@ impl Panel {
         } else {
             scale(self.view.log).clamp(scale(62), max_log)
         };
-        let lines = ((bottom - grid - log_height - scale(26)) / scale(24)).max(1);
-        let end = grid + lines * scale(24);
+        let height = scale(if self.tab == AUDIO { 30 } else { 24 });
+        let lines = ((bottom - grid - log_height - scale(26)) / height).max(1);
+        let end = grid + lines * height;
         self.place(LIST, 0, grid, left, end - grid);
         if self.visible.is_empty() {
             self.hide(LIST);
             self.place(EMPTY, 0, grid, available, scale(42));
         } else {
             self.hide(EMPTY);
+        }
+        if self.tab == AUDIO {
+            for id in COL..=59 {
+                self.hide(id);
+            }
+            for id in [LIST, PAUSE, ADD, RULE] {
+                self.hide(id);
+            }
+            self.place(
+                POWER,
+                w - scale(212),
+                tools + scale(5),
+                scale(113),
+                scale(27),
+            );
+            self.place(
+                ADD_APP,
+                w - scale(93),
+                tools + scale(5),
+                scale(83),
+                scale(27),
+            );
+            self.place(AUDIO_HEAD, 0, top, available, grid - top);
+            self.place(MIXER, 0, grid, w, end - grid);
+            self.sound_filter(false);
+        } else {
+            for id in [POWER, ADD_APP, AUDIO_HEAD, MIXER] {
+                self.hide(id);
+            }
         }
         self.place(
             LOG_TITLE,
@@ -553,7 +621,7 @@ impl Panel {
             self.place(LOG, 0, y, left, bottom - y);
         }
         self.place(STATUS, 0, bottom, w, r.bottom - bottom);
-        if self.view.side {
+        if side {
             self.place(SPLIT, left, top, scale(6), bottom - top);
             let x = left + scale(18);
             let width = w - scale(12) - x;
@@ -745,6 +813,7 @@ impl Panel {
         self.serial = Some(m.serial);
     }
     pub unsafe fn refresh(&mut self, m: &mut Dashboard, force: bool) {
+        self.sound_refresh(m);
         self.foreground = m.foreground;
         self.update_log(m);
         self.invalidate(STATUS);
@@ -835,6 +904,12 @@ impl Panel {
         self.invalidate(INFO);
     }
     unsafe fn filter(&mut self, reset: bool) {
+        if self.tab == AUDIO {
+            if self.sound.drag.is_none() && !self.menu_open {
+                self.sound_filter(reset);
+            }
+            return;
+        }
         let list = self.h(LIST);
         let query = text(self.h(SEARCH)).trim().to_lowercase();
         let mut seen = HashSet::new();
@@ -1120,12 +1195,12 @@ impl Panel {
         if id == LIST && code != LBN_SELCHANGE || id != LIST && code != 0 {
             return;
         }
-        if matches!(id, ALL..=SAVED | COL..=59 | LOG_TITLE | CANCEL | CLOSE_PANEL)
+        if matches!(id, ALL..=AUDIO | COL..=59 | LOG_TITLE | CANCEL | CLOSE_PANEL)
             || (id == RULE && self.view.side)
         {
             self.resume_auto();
         }
-        if matches!(id, ALL..=SAVED | ADD | RULE | CLOSE_PANEL) && !self.can_leave() {
+        if matches!(id, ALL..=AUDIO | ADD | RULE | CLOSE_PANEL) && !self.can_leave() {
             return;
         }
         match id {
@@ -1133,10 +1208,32 @@ impl Panel {
                 let n = SendMessageW(self.h(LIST), LB_GETCURSEL, 0, 0);
                 self.select(n as usize, true);
             }
-            ALL..=SAVED => {
+            POWER => {
+                if !m.audio.toggle() {
+                    m.record("Audio", "ProcDoze", 0, "오디오 설정 저장 실패");
+                }
+                self.sound_refresh(m);
+            }
+            ALL..=AUDIO => {
+                let change = id == AUDIO || self.tab == AUDIO;
                 self.marked.clear();
                 self.tab = id;
                 set(self.h(SEARCH), "");
+                SendMessageW(
+                    self.h(SEARCH),
+                    EM_SETCUEBANNER,
+                    1,
+                    wide(if id == AUDIO {
+                        "앱 / 메모"
+                    } else {
+                        "이름 / PID"
+                    })
+                    .as_ptr() as isize,
+                );
+                if change {
+                    self.sound_refresh(m);
+                    self.layout();
+                }
                 for id in ALL..=SAVED {
                     self.invalidate(id);
                 }

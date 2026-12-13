@@ -9,7 +9,13 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $target = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).target_directory
     if($LASTEXITCODE){throw 'Cannot read Cargo metadata'}
-    cargo build --release --locked -j 1
+    $prior=$env:CARGO_ENCODED_RUSTFLAGS
+    $optionsRust=@()
+    if ($prior) {$optionsRust+=$prior} elseif ($env:RUSTFLAGS) {$optionsRust+=$env:RUSTFLAGS -split '\s+'}
+    $optionsRust+="--remap-path-prefix=$PSScriptRoot=/src/ProcDoze"
+    $optionsRust+="--remap-path-prefix=$env:USERPROFILE=/builder"
+    $env:CARGO_ENCODED_RUSTFLAGS=$optionsRust -join [char]31
+    try { cargo build --release --locked -j 1 } finally { $env:CARGO_ENCODED_RUSTFLAGS=$prior }
     if($LASTEXITCODE){throw 'Rust build failed'}
     Copy-Item -LiteralPath (Join-Path $target 'release\procdoze.exe') -Destination .\ProcDoze.exe -Force
     $options=@('/Qp')
@@ -23,7 +29,7 @@ try {
     }
     & $Compiler @options setup.iss
     if($LASTEXITCODE){throw 'Installer build failed'}
-    $path=Join-Path (Split-Path $PSScriptRoot) 'ProcDoze-1.0.0-win-x64.exe'
+    $path=Join-Path (Split-Path $PSScriptRoot) 'ProcDoze-1.1.0-win-x64.exe'
     if($SigningThumbprint -and (Get-AuthenticodeSignature $path).Status -ne 'Valid'){throw 'Installer signature validation failed'}
     Get-FileHash -Algorithm SHA256 -LiteralPath $path
 } finally {

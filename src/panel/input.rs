@@ -6,13 +6,14 @@ use windows_sys::Win32::{
 };
 
 // Only the exact selected row is actionable. A right click in blank space is ignored.
-unsafe fn hit(list: HWND, point: POINT) -> Option<usize> {
+pub(super) unsafe fn hit(list: HWND, point: POINT) -> Option<usize> {
     let mut bounds = RECT::default();
     GetClientRect(list, &mut bounds);
     if point.x < 0 || point.x >= bounds.right || point.y < 0 || point.y >= bounds.bottom {
         return None;
     }
-    let i = SendMessageW(list, LB_GETTOPINDEX, 0, 0) as usize + (point.y / scale(24)) as usize;
+    let i = SendMessageW(list, LB_GETTOPINDEX, 0, 0) as usize
+        + (point.y / (SendMessageW(list, LB_GETITEMHEIGHT, 0, 0) as i32).max(1)) as usize;
     (i < SendMessageW(list, LB_GETCOUNT, 0, 0) as usize).then_some(i)
 }
 unsafe fn copy(owner: HWND, s: &str) {
@@ -51,6 +52,17 @@ pub(super) fn menu_label(id: usize) -> Option<&'static str> {
         10..=14 | 20..=24 => Some(LEVELS[id % 10].2),
         25 => Some(priority_name(None)),
         30..=39 => Some(POLICIES[id - 30]),
+        47 => Some("오디오"),
+        50..=55 => Some(
+            [
+                "백그라운드 음소거",
+                "항상 음소거",
+                "음소거 예외",
+                "앱 설정…",
+                "볼륨 지정 해제",
+                "등록 해제",
+            ][id - 50],
+        ),
         40..=46 => Some(
             [
                 "CPU Sets · 지금…",
@@ -66,7 +78,7 @@ pub(super) fn menu_label(id: usize) -> Option<&'static str> {
     }
 }
 
-unsafe fn popup_menu(brush: HBRUSH) -> HMENU {
+pub(super) unsafe fn popup_menu(brush: HBRUSH) -> HMENU {
     let menu = CreatePopupMenu();
     let style = MENUINFO {
         cbSize: std::mem::size_of::<MENUINFO>() as u32,
@@ -94,7 +106,7 @@ unsafe fn levels(brush: HBRUSH, always: bool, selected: Option<Priority>) -> HME
     }
     menu
 }
-unsafe fn track(owner: HWND, at: POINT, popup: HMENU, background: HBRUSH) -> i32 {
+pub(super) unsafe fn track(owner: HWND, at: POINT, popup: HMENU, background: HBRUSH) -> i32 {
     let action = TrackPopupMenu(
         popup,
         TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -176,17 +188,25 @@ unsafe fn menu(list: HWND, mut at: POINT, keyboard: bool) {
     };
     let background = CreateSolidBrush(0x252525);
     let popup = popup_menu(background);
-    for id in [40usize, 1, 41, 2, 7, 8, 3, 42, 4, 43, 44, 5, 6, 45, 46] {
+    for id in [40usize, 1, 41, 2, 7, 8, 3, 47, 42, 4, 43, 44, 5, 6, 45, 46] {
         let flags = match id {
             3 if excluded => MF_CHECKED,
             4 if !saved || multi => MF_GRAYED,
-            43..=46 if multi => MF_GRAYED,
+            43..=47 if multi => MF_GRAYED,
             42 if multi || name.contains('\\') => MF_GRAYED,
             40..=42 | 44..=46 if pid == 0 => MF_GRAYED,
             6 | 7 if pid == 0 => MF_GRAYED,
             _ => 0,
         };
-        if id == 7 || id == 8 {
+        if id == 47 {
+            let sub = sound::popup(background, &crate::audio::name(&name));
+            AppendMenuW(
+                popup,
+                MF_OWNERDRAW | MF_POPUP | flags,
+                sub as usize,
+                id as *const u16,
+            );
+        } else if id == 7 || id == 8 {
             let sub = levels(background, id == 8, if id == 8 { fixed } else { current });
             AppendMenuW(
                 popup,
@@ -199,6 +219,14 @@ unsafe fn menu(list: HWND, mut at: POINT, keyboard: bool) {
         }
     }
     let action = track(owner, at, popup, background);
+    if (50..=55).contains(&action) {
+        panel(|v, _| {
+            v.menu_open = false;
+            v.resume_auto();
+        });
+        sound::action(owner, crate::audio::name(&name), action);
+        return;
+    }
     let mut details = None;
     let confirm = if matches!(action, 45 | 46) {
         let msg = if action == 46 {
@@ -313,7 +341,7 @@ unsafe fn menu(list: HWND, mut at: POINT, keyboard: bool) {
         super::dialogs::details(owner, &content);
     }
 }
-fn coords(lp: LPARAM) -> POINT {
+pub(super) fn coords(lp: LPARAM) -> POINT {
     POINT {
         x: lp as i16 as i32,
         y: (lp >> 16) as i16 as i32,

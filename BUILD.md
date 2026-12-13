@@ -1,17 +1,21 @@
-# ProcDoze 1.0.0 build
+# ProcDoze 1.1.0 build
 
 Use native Windows 11 x64, Rust stable MSVC x64 with Cargo, MSVC build tools, Windows SDK and Inno Setup 6.7.3. The release script uses one build job. The installer takes its binary from the project directory and places the resulting installer in the parent directory.
 
 ```powershell
 cargo fmt --check
 cargo clippy --release --all-targets --locked -- -D warnings
-cargo test --release --locked -- --test-threads=1 clean_defaults_and_legacy live_windows_round_trip link_round_trip log_survives_closing
+cargo test --release --locked -- --test-threads=1 audio_profiles clean_defaults_and_legacy live_windows_round_trip link_round_trip log_survives_closing
 .\release.ps1 -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
 The source bundle includes no user data. The default rules are compiled into the binary. Use the installer to register the service and tray. Launching the raw binary from a build directory is intended for UI development only. It uses a sibling settings.json and cannot connect to the system service.
 
 For a signed build, supply -SigningThumbprint, -SignTool and -TimestampUrl to release.ps1. Use a code signing certificate from the current user's certificate store and a trusted timestamp endpoint. The signing hook signs ProcDoze.exe before packaging, and the installer and uninstaller at package time. Verify the final signatures and regenerate SHA256SUMS after signing. No private key belongs in the source tree.
+
+## Audio
+
+Audio preferences are optional per-user data. Do not include audio.json in a release. No audio worker starts without an enabled, nonempty list. The tray uses a Core Audio MTA worker, session callbacks and a foreground win-event hook. The recovery child reads session identities over an anonymous pipe. The Windows service never handles audio. Check new sessions, manual mute ownership, switching focus, preview, removal and tray shutdown with a silent test session.
 
 ## Support and release checks
 

@@ -74,7 +74,7 @@ pub fn wide(s: &str) -> Vec<u16> {
 fn label() -> String {
     MODEL.with_borrow(|m| match m.status {
         None => "코어 연결 대기".into(),
-        Some(v) if v & PAUSED != 0 => "전체 제어 중지".into(),
+        Some(v) if v & PAUSED != 0 => "CPU 제어 중지".into(),
         Some(v) if v & WAIT_LASSO != 0 => "Process Lasso 실행 중 · 제어 대기".into(),
         Some(v) if v & (FAILED | CHANGED) != 0 => "코어 상태 확인 필요".into(),
         Some(v) => format!(
@@ -138,6 +138,9 @@ unsafe fn tick(hwnd: HWND) {
             link.focus(pid);
         }
         MODEL.with_borrow_mut(|m| {
+            if m.foreground != pid {
+                m.audio.focus_changed();
+            }
             m.foreground = pid;
             let prev = m.status;
             m.monitor(slot.as_ref());
@@ -173,14 +176,21 @@ unsafe fn menu(hwnd: HWND) {
     AppendMenuW(m, MF_SEPARATOR, 0, null());
     AppendMenuW(m, MF_STRING, 1, wide("프로세스 대시보드 열기").as_ptr());
     let paused = MODEL.with_borrow(|m| m.status.is_some_and(|s| s & PAUSED != 0));
+    let audio = MODEL.with_borrow(|d| d.audio.config.enabled);
+    AppendMenuW(
+        m,
+        if audio { MF_CHECKED } else { MF_STRING },
+        4,
+        wide("오디오 제어").as_ptr(),
+    );
     AppendMenuW(
         m,
         MF_STRING,
         2,
         wide(if paused {
-            "전체 제어 재개"
+            "CPU 제어 재개"
         } else {
-            "전체 제어 일시 중지"
+            "CPU 제어 일시 중지"
         })
         .as_ptr(),
     );
@@ -209,6 +219,14 @@ unsafe fn menu(hwnd: HWND) {
                     MODEL.with_borrow_mut(|m| m.record("Core", "ProcDoze", 0, &e));
                 }
             }
+        }
+        4 => {
+            MODEL.with_borrow_mut(|m| {
+                if !m.audio.toggle() {
+                    m.record("Audio", "ProcDoze", 0, "오디오 설정 저장 실패");
+                }
+            });
+            panel(|v, m| v.refresh(m, true));
         }
         3 => {
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -258,7 +276,10 @@ unsafe extern "system" fn dialog(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
             let prefs = ui::View::load();
-            MODEL.with_borrow_mut(|m| m.logging = prefs.logging);
+            MODEL.with_borrow_mut(|m| {
+                m.logging = prefs.logging;
+                m.audio.load();
+            });
             if let Some([l, t, w, h]) = prefs.rect {
                 let r = RECT {
                     left: l,
@@ -348,6 +369,7 @@ unsafe extern "system" fn dialog(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 }
             });
         }
+        WM_COMMAND if wp as u32 == ui::ADD_APP => ui::dialogs::audio(hwnd, None),
         WM_COMMAND if wp as u32 == ui::MORE => ui::input::options(hwnd),
         WM_COMMAND if wp as u32 == ui::PRIORITY => ui::input::priority_picker(hwnd),
         WM_COMMAND if matches!(wp as u32, ui::GEAR | ui::BALANCE) => {
@@ -383,7 +405,12 @@ unsafe extern "system" fn dialog(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
         }
         WM_CLOSE => {
+            let list = GetDlgItem(hwnd, ui::MIXER as i32);
+            if !list.is_null() {
+                SendMessageW(list, WM_CANCELMODE, 0, 0);
+            }
             panel(|v, _| v.remember());
+            MODEL.with_borrow(|m| m.audio.preview(None));
             ShowWindow(hwnd, SW_HIDE);
             VIEW.take();
 
@@ -392,8 +419,10 @@ unsafe extern "system" fn dialog(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_ENDSESSION if wp != 0 => {
             panel(|v, _| v.remember());
             VIEW.take();
+            MODEL.with_borrow_mut(|m| m.audio.stop());
         }
         WM_DESTROY => {
+            MODEL.with_borrow_mut(|m| m.audio.stop());
             icon(hwnd, NIM_DELETE);
             PostQuitMessage(0);
         }
