@@ -39,7 +39,7 @@ unsafe fn copy(owner: HWND, s: &str) {
 const ACTIONS: [&str; 8] = [
     "CPU Sets · 항상…",
     "Affinity · 항상…",
-    "ProBalance 제외",
+    "AutoDoze 제외",
     "규칙 해제…",
     "이름 복사",
     "PID 복사",

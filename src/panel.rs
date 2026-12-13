@@ -343,7 +343,7 @@ impl Panel {
         p.button(GEAR, "설정");
         p.button(CLOSE_PANEL, "닫기");
         p.label(SPLIT, "");
-        p.button(BALANCE, "ProBalance");
+        p.button(BALANCE, "AutoDoze");
         p.input(NAME, "실행 파일 이름", 0);
         for (id, title) in [
             (SELECT_ALL, "전체"),
@@ -352,7 +352,7 @@ impl Panel {
             (ALLOW_NONE, "해제"),
             (PRIORITY, "우선순위"),
             (MORE, "추가 정책…"),
-            (EXCLUDE, "ProBalance 제외"),
+            (EXCLUDE, "AutoDoze 제외"),
             (RESET, "규칙 해제"),
             (CANCEL, "취소"),
             (APPLY, "적용"),

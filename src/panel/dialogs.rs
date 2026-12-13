@@ -6,7 +6,7 @@ const START: i32 = 201;
 const AUTO: i32 = 202;
 const RESET_VIEW: i32 = 203;
 const ERROR: i32 = 204;
-const PB: i32 = 205;
+const ENABLE_AUTO_DOZE: i32 = 205;
 const FILE_LOG: i32 = 208;
 unsafe fn check(h: HWND, id: i32, on: bool) {
     let item = GetDlgItem(h, id);
@@ -19,16 +19,16 @@ unsafe fn checked(h: HWND, id: i32) -> bool {
 unsafe fn error(h: HWND, msg: &str) {
     set(GetDlgItem(h, ERROR), msg);
 }
-unsafe fn initialize(h: HWND, pb: bool) {
+unsafe fn initialize(h: HWND, auto_doze: bool) {
     DwmSetWindowAttribute(
         h,
         DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
         (&1i32 as *const i32).cast(),
         4,
     );
-    if pb {
+    if auto_doze {
         panel(|v, _| {
-            check(h, PB, v.config.balance);
+            check(h, ENABLE_AUTO_DOZE, v.config.balance);
             for (i, n) in numbers(&v.config).into_iter().enumerate() {
                 let id = 40 + i as i32;
                 let input = GetDlgItem(h, id);
@@ -72,7 +72,7 @@ unsafe fn balance(h: HWND) -> Result<(), String> {
         return Err("최대 유지 시간은 최소 유지 시간 이상이어야 합니다.".into());
     }
     let edit = Edit::Balance {
-        enabled: checked(h, PB),
+        enabled: checked(h, ENABLE_AUTO_DOZE),
         total,
         per_process,
         delay_ms,
@@ -149,7 +149,7 @@ unsafe fn draw_button(d: &DRAWITEMSTRUCT) {
     SelectObject(dc, SendMessageW(d.hwndItem, WM_GETFONT, 0, 0) as _);
     let mut r = d.rcItem;
     let id = d.CtlID as i32;
-    let toggle = matches!(id, START | AUTO | PB | FILE_LOG);
+    let toggle = matches!(id, START | AUTO | ENABLE_AUTO_DOZE | FILE_LOG);
     let picked = GetWindowLongPtrW(d.hwndItem, GWLP_USERDATA) != 0;
     let bg = if toggle {
         0x202020
@@ -290,7 +290,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
                         error(h, &e);
                     }
                 }
-                START | AUTO | RESET_VIEW | PB | FILE_LOG => {
+                START | AUTO | RESET_VIEW | ENABLE_AUTO_DOZE | FILE_LOG => {
                     check(h, id, !checked(h, id));
                     if id == RESET_VIEW {
                         error(
@@ -309,7 +309,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
                 IDOK => {
                     let result = if !GetDlgItem(h, 212).is_null() {
                         save_audio(h)
-                    } else if GetDlgItem(h, PB).is_null() {
+                    } else if GetDlgItem(h, ENABLE_AUTO_DOZE).is_null() {
                         preferences(h)
                     } else {
                         balance(h)
@@ -419,16 +419,16 @@ unsafe fn save_audio(h: HWND) -> Result<(), String> {
     });
     result
 }
-pub unsafe fn show(owner: HWND, pb: bool) {
+pub unsafe fn show(owner: HWND, auto_doze: bool) {
     // Never borrow the panel across the nested dialog loop. The tray keeps
     // tracking foreground changes, logging events and publishing heartbeats.
     if IsWindowEnabled(owner) != 0 {
         DialogBoxParamW(
             GetModuleHandleW(null()),
-            if pb { 102 as _ } else { 101 as _ },
+            if auto_doze { 102 as _ } else { 101 as _ },
             owner,
             Some(dialog),
-            pb as isize,
+            auto_doze as isize,
         );
     }
 }
@@ -495,7 +495,7 @@ unsafe fn transfer(h: HWND, import: bool) -> Result<(), String> {
     let prev = startup::read()?;
     cfg.paused = prev.paused;
     let prompt = format!(
-        "{} → {}    ProBalance  {}\n{}",
+        "{} → {}    AutoDoze  {}\n{}",
         prev.profiles.len(),
         cfg.profiles.len(),
         if cfg.balance { "On" } else { "Off" },

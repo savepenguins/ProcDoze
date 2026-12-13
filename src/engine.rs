@@ -111,7 +111,7 @@ struct State {
     tuning: Option<Tuned>,
     tune_retry: u64,
     path: Option<String>,
-    pb_name: Option<String>,
+    adjusted_name: Option<String>,
 }
 
 impl Drop for State {
@@ -315,7 +315,7 @@ impl Engine {
                 let start = s.meter.lowered?;
                 Some(Adjustment {
                     pid,
-                    name: s.pb_name.clone()?,
+                    name: s.adjusted_name.clone()?,
                     duration: now.saturating_sub(start),
                     reason,
                     ..Default::default()
@@ -388,7 +388,7 @@ impl Engine {
             let balance_error = state.act(action, p, now).is_err();
             if start != state.meter.lowered {
                 let duration = start.map_or(0, |t| now - t);
-                state.pb_name = if start.is_none() {
+                state.adjusted_name = if start.is_none() {
                     Some(p.name.clone())
                 } else {
                     None
@@ -418,7 +418,7 @@ impl Engine {
             if balance_error {
                 stats.errors += 1;
             }
-            // Release any ProBalance adjustment before capturing the original class.
+            // Release any AutoDoze adjustment before capturing the original class.
             let priority_error = !balance_error && state.prioritize(p, target, now).is_err();
             stats.errors += priority_error as u32;
             let tune_error =

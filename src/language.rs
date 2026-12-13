@@ -70,7 +70,7 @@ pub fn tr(s: &str) -> &str {
         "실행 파일 이름" => "Executable name or full path",
         "해제" => "Clear",
         "추가 정책…" => "More…",
-        "ProBalance 제외" => "Exclude from PB",
+        "AutoDoze 제외" => "Exclude from AutoDoze",
         "규칙 해제" => "Clear rule",
         "취소" => "Cancel",
         "적용" => "Apply",
@@ -148,7 +148,7 @@ pub fn tr(s: &str) -> &str {
         "CPU 범위 또는 Affinity를 확인하세요." => "Check CPU range or affinity.",
         "설정이 1 MB를 초과합니다." => "Settings exceed 1 MB.",
         "지원하지 않는 규칙 형식입니다." => "Unsupported rule format.",
-        "ProBalance 설정을 확인하세요." => "Check ProBalance settings.",
+        "AutoDoze 설정을 확인하세요." => "Check AutoDoze settings.",
         "실행 파일 또는 규칙을 확인하세요." => "Check the executable or rule.",
         "잘못된 설정 파일입니다." => "Invalid settings file.",
         "CPU 규칙 형식 오류" => "Invalid CPU rule",
@@ -165,7 +165,10 @@ pub fn tr(s: &str) -> &str {
         "가져오기…" => "Import…",
         "내보내기…" => "Export…",
         "기본 배치 복원" => "Reset layout",
-        "ProBalance 사용" => "Enable ProBalance",
+        "AutoDoze는 백그라운드에서 CPU를 많이 쓰는 앱의\r\n우선순위를 잠시 낮춥니다." => {
+            "AutoDoze temporarily lowers the priority of\r\nbackground apps that use a lot of CPU."
+        }
+        "AutoDoze 사용" => "Enable AutoDoze",
         "조정 시작" => "Adjustment",
         "전체 CPU" => "Total CPU",
         "개별 CPU" => "Process CPU",
@@ -184,7 +187,7 @@ pub fn tr(s: &str) -> &str {
         "CPU 적용" => "CPU applied",
         "실행 대기" => "Offline",
         "적용 대기" => "Pending",
-        "PB 제외" => "PB excluded",
+        "자동 조정 제외" => "Excluded",
         "실시간" => "Live",
         "포그라운드" => "Foreground",
         "코어 대기" => "Waiting",

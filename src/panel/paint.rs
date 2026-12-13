@@ -66,8 +66,8 @@ fn state(row: &Row, saved: Option<&Choice>) -> (&'static str, u32, u32) {
         );
     }
     match row.flags & 3 {
-        3 => ("CPU + PB", AMBER, 0x49391d),
-        2 => ("ProBalance", AMBER, 0x42331f),
+        3 => ("CPU + AutoDoze", AMBER, 0x49391d),
+        2 => ("AutoDoze", AMBER, 0x42331f),
         1 => ("CPU 적용", GREEN, 0x183b31),
         _ if row.process.is_none() => ("실행 대기", DIM, ROW),
         _ if saved.is_some_and(|c| {
@@ -76,7 +76,7 @@ fn state(row: &Row, saved: Option<&Choice>) -> (&'static str, u32, u32) {
         {
             ("적용 대기", DIM, ROW)
         }
-        _ if saved.is_some_and(|c| c.excluded) => ("PB 제외", DIM, ROW),
+        _ if saved.is_some_and(|c| c.excluded) => ("자동 조정 제외", DIM, ROW),
         _ => ("", DIM, ROW),
     }
 }
@@ -515,7 +515,7 @@ impl Panel {
                 104,
                 TEXT,
             ),
-            (format!("ProBalance   {}", st >> 8 & 255), 132, TEXT),
+            (format!("AutoDoze   {}", st >> 8 & 255), 132, TEXT),
             (
                 format!("{}   {errors}", crate::language::tr("실패")),
                 75,
@@ -782,7 +782,7 @@ impl Panel {
                 c.line(
                     scale(34),
                     half + scale(22),
-                    "ProBalance",
+                    "AutoDoze",
                     self.bold,
                     if on { TEXT } else { DIM },
                     DT_LEFT,
@@ -984,7 +984,7 @@ mod tests {
         assert_eq!(cpus(&[0, 1, 2, 4, 10, 11]), "0–2, 4, 10–11");
     }
     #[test]
-    fn fixed_class_is_distinct_from_probalance() {
+    fn fixed_class_is_distinct_from_autodoze() {
         let mut row = Row {
             name: "sample.exe".into(),
             process: None,

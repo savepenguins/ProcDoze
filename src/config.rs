@@ -150,7 +150,7 @@ impl Config {
             || !(1..=self.per_process).contains(&self.restore)
             || (self.max_ms != 0 && self.max_ms < self.min_ms)
         {
-            return Err("ProBalance 설정을 확인하세요.".into());
+            return Err("AutoDoze 설정을 확인하세요.".into());
         }
         let mut rules = Rules::default();
         for (name, c) in &self.profiles {

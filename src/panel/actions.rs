@@ -255,7 +255,7 @@ impl Panel {
             )
         });
         out.push_str(&format!(
-            "\r\nProBalance    × {count}      {:.1} s\r\n",
+            "\r\nAutoDoze    × {count}      {:.1} s\r\n",
             elapsed as f64 / 1000.
         ));
         for line in m.log.iter().filter(|s| s.contains(name)) {

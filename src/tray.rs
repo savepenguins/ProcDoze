@@ -78,7 +78,7 @@ fn label() -> String {
         Some(v) if v & WAIT_LASSO != 0 => "Process Lasso 실행 중 · 제어 대기".into(),
         Some(v) if v & (FAILED | CHANGED) != 0 => "코어 상태 확인 필요".into(),
         Some(v) => format!(
-            "{} {}  ·  ProBalance {}",
+            "{} {}  ·  AutoDoze {}",
             tr("규칙 적용"),
             v & 255,
             (v >> 8) & 255

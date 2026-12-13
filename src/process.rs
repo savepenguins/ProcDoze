@@ -579,7 +579,7 @@ mod tests {
         h.priority_to(NORMAL_PRIORITY_CLASS).unwrap();
         list[child_index].time += 100;
         assert_eq!(sample(&mut engine, &list, fg, 9).reduced, 1);
-        // A fixed rule supersedes a live ProBalance adjustment. Removing it
+        // A fixed rule supersedes a live AutoDoze adjustment. Removing it
         // must restore the original class, not the temporary lowered class.
         let mut fixed = cfg.clone();
         let mut step = |i: u64, target| {

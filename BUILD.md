@@ -1,4 +1,4 @@
-# ProcDoze 1.1.0 build
+# ProcDoze 1.1.1 build
 
 Use native Windows 11 x64, Rust stable MSVC x64 with Cargo, MSVC build tools, Windows SDK and Inno Setup 6.7.3. The release script uses one build job. The installer takes its binary from the project directory and places the resulting installer in the parent directory.
 
@@ -11,7 +11,7 @@ cargo test --release --locked -- --test-threads=1 audio_profiles clean_defaults_
 
 The source bundle includes no user data. The default rules are compiled into the binary. Use the installer to register the service and tray. Launching the raw binary from a build directory is intended for UI development only. It uses a sibling settings.json and cannot connect to the system service.
 
-For a signed build, supply -SigningThumbprint, -SignTool and -TimestampUrl to release.ps1. Use a code signing certificate from the current user's certificate store and a trusted timestamp endpoint. The signing hook signs ProcDoze.exe before packaging, and the installer and uninstaller at package time. Verify the final signatures and regenerate SHA256SUMS after signing. No private key belongs in the source tree.
+For a signed release, pass -RequireSignature, -SigningThumbprint and -TimestampUrl to release.ps1. Use a trusted certificate in CurrentUser\My with its code signing key available via the provider. Choose the RFC 3161 URL specified by the provider. The script locates the x64 Windows SDK SignTool or accepts -SignTool. It signs the executable, uninstaller and installer, then checks the executable and installer for a valid signature, matching publisher certificate and timestamp. A missing certificate stops the signed build. Without signing parameters the result is unsigned. Verify the installed uninstaller separately and regenerate SHA256SUMS after signing. Keep credentials and private keys out of the source tree.
 
 ## Audio
 

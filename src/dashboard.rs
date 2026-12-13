@@ -213,7 +213,7 @@ impl Dashboard {
             % 86400000
             / 1000;
         self.push(format!(
-            "[{:02}:{:02}:{:02}] [ProBalance] {} ({})  {label}  CPU {:.1}% / Total {:.1}%",
+            "[{:02}:{:02}:{:02}] [AutoDoze] {} ({})  {label}  CPU {:.1}% / Total {:.1}%",
             tod / 3600,
             tod / 60 % 60,
             tod % 60,
@@ -231,7 +231,7 @@ impl Dashboard {
             (DIFFERENT, "Verify", "Value changed", "Mismatch cleared"),
             (UNREADABLE, "Verify", "Read failed", "Read error cleared"),
             (4, "CPU", "Apply failed", "Error cleared"),
-            (8, "ProBalance", "Adjustment failed", "Error cleared"),
+            (8, "AutoDoze", "Adjustment failed", "Error cleared"),
             (16, "Priority", "Rule applied", "Rule released"),
             (32, "Priority", "Apply failed", "Error cleared"),
         ] {
