@@ -1,0 +1,15 @@
+/target/
+/ProcDoze.exe
+/audio.json
+/audio.json.tmp
+/view.json
+/view.tmp
+/pending-*.json
+/before-import.json
+*.log
+*.log.1
+*.pdb
+*.pfx
+*.p12
+*.key
+.env
