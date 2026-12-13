@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "balance": false,
+  "total": 75,
+  "per_process": 15,
+  "restore": 5,
+  "delay_ms": 2000,
+  "min_ms": 4000,
+  "max_ms": 0,
+  "profiles": {}
+}

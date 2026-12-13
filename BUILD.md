@@ -1,0 +1,23 @@
+# ProcDoze 1.0.0 build
+
+Use native Windows 11 x64, Rust stable MSVC x64 with Cargo, MSVC build tools, Windows SDK and Inno Setup 6.7.3. The release script uses one build job. The installer takes its binary from the project directory and places the resulting installer in the parent directory.
+
+```powershell
+cargo fmt --check
+cargo clippy --release --all-targets --locked -- -D warnings
+cargo test --release --locked -- --test-threads=1 clean_defaults_and_legacy live_windows_round_trip link_round_trip log_survives_closing
+.\release.ps1 -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+```
+
+The source bundle includes no user data. The default rules are compiled into the binary. Use the installer to register the service and tray. Launching the raw binary from a build directory is intended for UI development only. It uses a sibling settings.json and cannot connect to the system service.
+
+For a signed build, supply -SigningThumbprint, -SignTool and -TimestampUrl to release.ps1. Use a code signing certificate from the current user's certificate store and a trusted timestamp endpoint. The signing hook signs ProcDoze.exe before packaging, and the installer and uninstaller at package time. Verify the final signatures and regenerate SHA256SUMS after signing. No private key belongs in the source tree.
+
+## Support and release checks
+
+- Supported targets have one processor group, 1–64 logical CPUs and Windows 11 x64. Test on representative SMT, hybrid and high-DPI configurations before wide release. The live round-trip test uses a short-lived child process. It skips the multi-CPU portion if only one logical CPU is available.
+- Check both a clean Windows installation without Lasso and an upgrade with saved settings. Exercise cancellation, rollback, standard user permissions, restart, logon, tray recovery and uninstall on a disposable system. The installer leaves saved configuration intact. The legacy scheduled task is retired only after successful startup.
+- For an extended soak, compare process private bytes, CPU time, handle count and write bytes with the window closed, during repeated open/close and after resume from sleep. Persistent event logging is opt-in.
+- The CPU and priority controls use the Windows APIs. The EcoQoS policy controls execution speed through SetProcessInformation. I/O priority uses the native ProcessIoPriority class. A denial or unsupported result is surfaced to the user.
+
+[Windows power throttling](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) · [Process information classes](https://ntdoc.m417z.com/processinfoclass) · [Inno Setup](https://jrsoftware.org/isinfo.php)
